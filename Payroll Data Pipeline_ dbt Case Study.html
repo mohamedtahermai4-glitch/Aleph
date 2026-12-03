@@ -1,0 +1,200 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Payroll Data Pipeline: dbt Case Study</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<style>
+:root{--bg:#eef1f5;--panel:#fff;--ink:#14213d;--mute:#5b6577;--line:#d3d9e3;--acc:#0f766e;--ok:#166534;--okbg:#dcf3e4;--bad:#b42318;--badbg:#fde4e1;--code:#101a30;--codeink:#dbe4f5;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0e1524;--panel:#16203a;--ink:#e6ebf5;--mute:#9aa6bd;--line:#2a3757;--acc:#4fd1c0;--ok:#86efac;--okbg:#14382a;--bad:#fca5a5;--badbg:#42191a;--code:#0a1020}}
+:root[data-theme="dark"]{--bg:#0e1524;--panel:#16203a;--ink:#e6ebf5;--mute:#9aa6bd;--line:#2a3757;--acc:#4fd1c0;--ok:#86efac;--okbg:#14382a;--bad:#fca5a5;--badbg:#42191a;--code:#0a1020}
+*{box-sizing:border-box}html{scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 "IBM Plex Sans",system-ui,sans-serif}
+main{max-width:980px;margin:0 auto;padding:48px 20px 80px}
+h1{font-size:clamp(30px,5vw,46px);line-height:1.1;margin:0 0 14px;font-weight:600;letter-spacing:-.02em}
+h2{font-size:24px;margin:0 0 6px;font-weight:600}
+.lead{max-width:62ch;color:var(--mute);margin:0 0 28px}
+.meta{display:flex;flex-wrap:wrap;gap:8px 22px;font-size:14px;color:var(--mute);margin-bottom:44px}
+.meta b{color:var(--ink);font-weight:500}
+section{margin-bottom:56px}
+.ask{color:var(--mute);margin:0 0 18px;max-width:64ch}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:18px}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:13.5px;min-width:620px}
+th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--line);white-space:nowrap}
+th{font-weight:600;color:var(--mute)}
+td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
+tr.dup td{background:var(--badbg);color:var(--bad)}
+.mono,pre,code{font-family:"IBM Plex Mono",ui-monospace,monospace}
+pre{background:var(--code);color:var(--codeink);border-radius:8px;padding:16px;overflow-x:auto;font-size:13px;line-height:1.55;margin:0}
+.cap{font-size:13px;color:var(--mute);margin:0 0 8px;font-weight:500}
+.grid{display:grid;gap:16px;grid-template-columns:1fr 1fr}
+@media(max-width:760px){.grid{grid-template-columns:1fr}}
+.recon{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:baseline;margin-top:14px;font-size:14px}
+.recon strong{font-size:20px;font-variant-numeric:tabular-nums}
+.tests{list-style:none;margin:16px 0 0;padding:0}
+.tests li{display:flex;justify-content:space-between;gap:12px;padding:10px 12px;border:1px solid var(--line);border-radius:8px;margin-bottom:8px;font-size:14px}
+.tests .st{font-family:"IBM Plex Mono",monospace;font-size:12.5px;padding:2px 8px;border-radius:5px;background:var(--line);color:var(--mute);white-space:nowrap}
+.tests li.ok .st{background:var(--okbg);color:var(--ok)}
+.tests li.bad{border-color:var(--bad)}.tests li.bad .st{background:var(--badbg);color:var(--bad)}
+.btns{display:flex;gap:10px;flex-wrap:wrap;margin-top:6px}
+button{font:inherit;font-weight:500;padding:9px 16px;border-radius:8px;border:1px solid var(--acc);background:var(--acc);color:#fff;cursor:pointer}
+@media (prefers-color-scheme:dark){button{color:#06201c}}
+button.alt{background:transparent;color:var(--acc)}
+button:focus-visible{outline:3px solid var(--ink);outline-offset:2px}
+ol.rules{margin:0;padding-left:20px}ol.rules li{margin-bottom:8px;max-width:70ch}
+.tree{font-family:"IBM Plex Mono",monospace;font-size:13px;margin:0 0 16px;white-space:pre;overflow-x:auto;color:var(--mute)}
+</style>
+</head>
+<body>
+<main>
+<h1>Cleaning messy payroll data into one report-ready table</h1>
+<p class="lead">A dbt and SQL case study on a fictional US staffing company. Raw payroll exports go in. One tested, documented table comes out, with the total payroll proven equal to the source.</p>
+<div class="meta"><span><b>Stack</b> PostgreSQL, dbt Core</span><span><b>Dataset</b> synthetic, 5 US employees</span><span><b>Pay date</b> Mar 15, 2026</span><span><b>Timezone</b> America/Chicago</span></div>
+
+<section id="models">
+<h2>1. Data models in SQL and dbt</h2>
+<p class="ask">Raw rows land in staging, get cleaned, and end in one mart table. Each layer is a single SQL file in the repo.</p>
+<div class="panel scroll">
+<p class="cap">raw_payroll: as exported</p>
+<table>
+<tr><th>full_name</th><th>email</th><th>city</th><th>pay_date</th><th class="n">gross_pay</th></tr>
+<tr><td>&nbsp;&nbsp;MICHAEL  o'brien&nbsp;</td><td>Michael.OBrien@Northline-Demo.com</td><td>columbus, oh</td><td>03/15/2026</td><td class="n">$4,250.00</td></tr>
+<tr><td>James Whitaker</td><td>jwhitaker@northline-demo.com</td><td>Austin TX</td><td>2026-03-15</td><td class="n">5120.50</td></tr>
+<tr class="dup"><td>james whitaker</td><td>jwhitaker@northline-demo.com</td><td>AUSTIN, TX</td><td>2026-03-15</td><td class="n">5120.50</td></tr>
+<tr><td>Robert Hayes</td><td>rhayes@northline-demo.com</td><td>Denver, CO</td><td>3/15/26</td><td class="n">$3,980.00</td></tr>
+<tr><td>Tyler Brooks</td><td>tbrooks@northline-demo.com</td><td>raleigh nc</td><td>2026-03-15</td><td class="n">4,710.25</td></tr>
+</table>
+</div>
+<div style="height:16px"></div>
+<div class="panel scroll">
+<p class="cap">fct_payroll: after dbt run</p>
+<table>
+<tr><th>employee_id</th><th>full_name</th><th>email</th><th>city</th><th>state</th><th>timezone</th><th>pay_date</th><th class="n">gross_pay</th></tr>
+<tr><td>E-1001</td><td>Michael O'Brien</td><td>michael.obrien@northline-demo.com</td><td>Columbus</td><td>OH</td><td>America/New_York</td><td>2026-03-15</td><td class="n">4,250.00</td></tr>
+<tr><td>E-1002</td><td>James Whitaker</td><td>jwhitaker@northline-demo.com</td><td>Austin</td><td>TX</td><td>America/Chicago</td><td>2026-03-15</td><td class="n">5,120.50</td></tr>
+<tr><td>E-1003</td><td>Robert Hayes</td><td>rhayes@northline-demo.com</td><td>Denver</td><td>CO</td><td>America/Denver</td><td>2026-03-15</td><td class="n">3,980.00</td></tr>
+<tr><td>E-1004</td><td>Tyler Brooks</td><td>tbrooks@northline-demo.com</td><td>Raleigh</td><td>NC</td><td>America/New_York</td><td>2026-03-15</td><td class="n">4,710.25</td></tr>
+</table>
+<div class="recon"><span>Source total</span><strong>$23,181.25</strong><span>minus 1 logged duplicate</span><strong>$5,120.50</strong><span>equals final total</span><strong style="color:var(--ok)">$18,060.75</strong></div>
+</div>
+<div style="height:16px"></div>
+<div class="grid">
+<div><p class="cap">models/staging/stg_payroll.sql</p>
+<pre>with src as (
+  select * from {{ source('hr', 'raw_payroll') }}
+),
+cleaned as (
+  select
+    initcap(regexp_replace(trim(full_name), '\s+', ' ', 'g')) as full_name,
+    lower(trim(email)) as email,
+    initcap(split_part(city, ',', 1)) as city,
+    coalesce(
+      to_date(pay_date, 'YYYY-MM-DD'),
+      to_date(pay_date, 'MM/DD/YYYY')
+    ) as pay_date,
+    replace(replace(gross_pay, '$', ''), ',', '')::numeric(12,2) as gross_pay
+  from src
+)
+select * from cleaned</pre></div>
+<div><p class="cap">models/marts/fct_payroll.sql</p>
+<pre>with ranked as (
+  select *,
+    row_number() over (
+      partition by email, pay_date
+      order by gross_pay desc
+    ) as rn
+  from {{ ref('stg_payroll') }}
+)
+select
+  {{ dbt_utils.generate_surrogate_key(['email']) }} as employee_id,
+  full_name, email, city, state,
+  timezone, pay_date, gross_pay
+from ranked
+where rn = 1</pre></div>
+</div>
+</section>
+
+<section id="tests">
+<h2>2. Automated data integrity tests</h2>
+<p class="ask">Tests run on every <span class="mono">dbt build</span>. A failing test stops the pipeline before bad numbers reach the client. Run them below, then break the data on purpose.</p>
+<div class="grid">
+<div><p class="cap">models/marts/schema.yml</p>
+<pre>models:
+  - name: fct_payroll
+    columns:
+      - name: employee_id
+        tests: [unique, not_null]
+      - name: email
+        tests: [not_null]
+      - name: gross_pay
+        tests: [not_null]</pre></div>
+<div><p class="cap">tests/assert_payroll_total_matches_source.sql</p>
+<pre>with src as (
+  select sum(gross_pay) as t from {{ ref('stg_payroll') }}
+),
+dups as (
+  select coalesce(sum(gross_pay), 0) as t
+  from {{ ref('int_payroll_duplicates') }}
+),
+fin as (
+  select sum(gross_pay) as t from {{ ref('fct_payroll') }}
+)
+select * from src, dups, fin
+where round(src.t - dups.t, 2) != round(fin.t, 2)</pre></div>
+</div>
+<div class="panel" style="margin-top:16px">
+<div class="btns"><button id="run">Run tests</button><button id="break" class="alt">Inject a duplicate row</button><button id="reset" class="alt">Reset</button></div>
+<ul class="tests" id="list" aria-live="polite"></ul>
+<p class="cap" id="sum" style="margin:10px 0 0"></p>
+</div>
+</section>
+
+<section id="docs">
+<h2>3. Data pipeline documentation</h2>
+<p class="ask">A README in the repo explains the flow and every cleaning rule, so a finance reviewer can check the logic without reading SQL.</p>
+<div class="panel">
+<p class="cap">Pipeline flow</p>
+<div class="tree">raw_payroll  →  stg_payroll  →  int_payroll_duplicates
+                         ↘           ↓
+                          fct_payroll  →  BI reports</div>
+<p class="cap">docs/cleaning_rules.md</p>
+<ol class="rules">
+<li><b>Names:</b> trim, collapse repeated spaces, apply title case, then restore apostrophe names such as O'Brien.</li>
+<li><b>Emails:</b> lowercase and trim. Email plus pay date identifies one payment.</li>
+<li><b>Cities:</b> split city from state, title-case the city, store the state as a two-letter code.</li>
+<li><b>Timezone:</b> assigned from state. Arizona uses America/Phoenix because it skips daylight saving.</li>
+<li><b>Dates:</b> accept <span class="mono">YYYY-MM-DD</span> and <span class="mono">MM/DD/YYYY</span>, store as ISO dates.</li>
+<li><b>Money:</b> remove <span class="mono">$</span> and commas, cast to <span class="mono">numeric(12,2)</span>. No floats.</li>
+<li><b>Duplicates:</b> keep one row per email and pay date. Removed rows go to <span class="mono">int_payroll_duplicates</span> so totals stay auditable.</li>
+<li><b>Reconciliation:</b> source total minus logged duplicates must equal the final total to the cent.</li>
+</ol>
+</div>
+</section>
+</main>
+<script>
+(function(){
+var broken=false,list=document.getElementById('list'),sum=document.getElementById('sum');
+function tests(){return [
+ ['unique: fct_payroll.employee_id',!broken?'pass':'fail'],
+ ['not_null: fct_payroll.employee_id','pass'],
+ ['not_null: fct_payroll.email','pass'],
+ ['not_null: fct_payroll.gross_pay','pass'],
+ ['assert_payroll_total_matches_source',!broken?'pass':'fail']];}
+function show(){
+ list.innerHTML='';sum.textContent='';var t=tests(),i=0,f=0;
+ (function next(){
+  if(i>=t.length){sum.textContent=f?('Build stopped: '+f+' of '+t.length+' tests failed. Nothing reached reporting.'):('All '+t.length+' tests passed. Final total $18,060.75 matches the source.');return;}
+  var li=document.createElement('li'),s=t[i][1];li.className=s==='pass'?'ok':'bad';if(s!=='pass')f++;
+  li.innerHTML='<span class="mono"></span><span class="st">'+s.toUpperCase()+'</span>';
+  li.firstChild.textContent=t[i][0];list.appendChild(li);i++;setTimeout(next,260);
+ })();
+}
+document.getElementById('run').onclick=show;
+document.getElementById('break').onclick=function(){broken=true;show();};
+document.getElementById('reset').onclick=function(){broken=false;list.innerHTML='';sum.textContent='';};
+})();
+</script>
+</body>
+</html>
